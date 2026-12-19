@@ -170,6 +170,33 @@ check(len(nav) == 1 and nav[1].map == 1413 and abs(nav[1].x - 0.451) < 1e-9 and 
       "left-click routes there with Shortest Path Forever (0-1 coordinates)")
 panel = c.lua.globals().StepHelperRXPFrame
 check(panel.shown, "panel shown under the RestedXP window")
+check(panel.w == 240 or panel.w == 300, f"short lines: panel as wide as the RestedXP window ({panel.w})")
+c.run("""MOCK.SetSteps({ MOCK.Step(5, { { tag = "goto", zone = 1413, x = 45.1, y = 58.2 },
+    { tag = "target", targets = { "Aldric Stone of the Very Long Name Who Needs A Much Wider Panel Than Usual" } } }) })""")
+c.tick()
+check(panel.w > 300 and panel.w <= 520, f"long line: panel wider, capped at 520 ({panel.w})")
+
+print("== panel placement follows RestedXP's step frame")
+anchor_of = c.lua.eval("""function()
+    local f = StepHelperRXPFrame
+    local p = f.points[1]
+    local guide, steps = RXP.RXPFrame, RXP.RXPFrame.CurrentStepFrame
+    local rel = p[2] == guide and "guide" or (p[2] == steps and "steps" or "?")
+    return p[1] .. ">" .. rel .. ":" .. p[3] .. ":" .. tostring(p[4])
+end""")
+c.run('MOCK.StepsAt("TOP", 500, 560, 120)')
+c.tick()
+check(anchor_of() == "TOPLEFT>guide:BOTTOMLEFT:0", f"steps above the window: lines under the window ({anchor_of()})")
+c.run('MOCK.StepsAt("BOTTOM", 700, 760, 140)')
+c.tick()
+check(anchor_of() == "TOPLEFT>steps:BOTTOMLEFT:-3",
+      f"steps hanging below the window: lines under the steps, left edge on the window ({anchor_of()})")
+c.run('MOCK.StepsAt("TOP", 10, 70, 120)')
+c.tick()
+check(anchor_of() == "BOTTOMLEFT>steps:TOPLEFT:-3", f"no room below: lines over the steps ({anchor_of()})")
+c.run('MOCK.StepsAt("BOTTOM", 150, 210, 140)')
+c.tick()
+check(anchor_of() == "BOTTOMLEFT>guide:TOPLEFT:0", f"steps below and no room under them: over the window ({anchor_of()})")
 
 print("== no goto: position from Questie by the target's name")
 c = Client()

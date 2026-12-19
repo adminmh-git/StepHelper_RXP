@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+- The lines no longer cover RestedXP's steps when the window sits near the top of the screen: RestedXP then hangs its
+  current steps below the window, and the lines now go under the steps (or over the window when there is no room
+  below).
+- The panel grows wider than the RestedXP window when a line needs it (up to 520 px), instead of cutting the line off.
+
 ## 1.0.0 (2026-12-19)
 
 - Lines under the RestedXP window show the NPC of each current step with zone and coordinates (from the guide, or

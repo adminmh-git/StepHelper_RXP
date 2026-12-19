@@ -7,7 +7,7 @@ local ROW_H = 16
 local PAD = 4
 local INDENT = 12
 local SKIP_W = 40
-local MIN_W, MAX_W = 240, 460
+local MIN_W, MAX_W = 240, 520
 
 local frame
 local rows = {}
@@ -134,6 +134,7 @@ end
 function UI.Render(list)
     UI.Create()
     UI.rows = list
+    local need = 0
     for i, d in ipairs(list) do
         local row = getRow(i)
         row.data = d
@@ -144,7 +145,13 @@ function UI.Render(list)
         row.skip:SetShown(d.skip ~= nil)
         row.text:SetPoint("RIGHT", row, "RIGHT", d.skip and -(SKIP_W + 4) or 0, 0)
         row:Show()
+        -- the width this line needs untruncated: the panel grows past the RestedXP window's width up to MAX_W
+        local fs = row.text
+        local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+        w = w + (d.indent and INDENT or 0) + (d.skip and (SKIP_W + 4) or 0) + 2 * PAD + 4
+        if w > need then need = w end
     end
+    UI.needWidth = need
     for i = #list + 1, #rows do
         rows[i]:Hide()
         rows[i].data = nil
@@ -172,26 +179,41 @@ function UI.UpdateLayout()
     if ns.db.detached then
         key = "detached"
     else
-        local below = (guide:GetBottom() or 0) * guide:GetEffectiveScale()
-            > frame:GetHeight() * guide:GetEffectiveScale() + 10
-        key = string.format("%s:%.0f:%.3f:%d", below and "b" or "a", guide:GetWidth(), guide:GetEffectiveScale(),
-            count)
+        -- RestedXP shows its current steps above the window, or below it when the window sits near the top of the
+        -- screen (CurrentStepFrame.anchor "TOP" / "BOTTOM"). Go under whichever of the two reaches lowest, or over
+        -- whichever reaches highest when there is no room below, so the lines never cover a step.
+        local scale = guide:GetEffectiveScale()
+        local lowFrame, lowEdge = guide, guide:GetBottom()
+        local highFrame, highEdge = guide, guide:GetTop()
+        local steps = guide.CurrentStepFrame
+        if type(steps) == "table" and steps.IsShown and steps:IsShown() then
+            local b, t = steps:GetBottom(), steps:GetTop()
+            if b and (not lowEdge or b < lowEdge) then lowFrame, lowEdge = steps, b end
+            if t and (not highEdge or t > highEdge) then highFrame, highEdge = steps, t end
+        end
+        local below = (lowEdge or 0) * scale > frame:GetHeight() * scale + 10
+        local anchor = below and lowFrame or highFrame
+        -- keep the left edge on the RestedXP window's, whatever frame the lines hang from
+        local dx = (guide:GetLeft() or 0) - (anchor:GetLeft() or 0)
+        local width = math.max(MIN_W, math.min(math.max(guide:GetWidth(), UI.needWidth or 0), MAX_W))
+        key = string.format("%s:%s:%.0f:%.0f:%.3f:%d", below and "b" or "a", anchor == guide and "g" or "s", dx,
+            width, scale, count)
         if key ~= layoutKey then
-            frame:SetScale(guide:GetEffectiveScale() / UIParent:GetEffectiveScale())
-            frame:SetWidth(math.max(MIN_W, math.min(guide:GetWidth(), MAX_W)))
+            frame:SetScale(scale / UIParent:GetEffectiveScale())
+            frame:SetWidth(width)
             frame:SetFrameStrata(guide:GetFrameStrata())
             frame:ClearAllPoints()
             if below then
-                frame:SetPoint("TOPLEFT", guide, "BOTTOMLEFT", 0, -2)
+                frame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", dx, -2)
             else
-                frame:SetPoint("BOTTOMLEFT", guide, "TOPLEFT", 0, 2)
+                frame:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", dx, 2)
             end
         end
     end
     if key ~= layoutKey then
         if key == "detached" then
             frame:SetScale(ns.db.scale or 1)
-            frame:SetWidth(ns.db.width or 320)
+            frame:SetWidth(math.max(MIN_W, math.min(math.max(ns.db.width or 320, UI.needWidth or 0), MAX_W)))
             frame:ClearAllPoints()
             local p = ns.db.point
             if type(p) == "table" and p[1] then

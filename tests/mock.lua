@@ -48,6 +48,11 @@ function Frame:SetScript(name, fn) self.scripts[name] = fn end
 function Frame:GetScript(name) return self.scripts[name] end
 function Frame:SetText(t) self.text = t end
 function Frame:GetText() return self.text end
+-- rendered width: 5 px per visible character (colour codes and atlas icons don't count, as in the client)
+function Frame:GetUnboundedStringWidth()
+    local s = (self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", "")
+    return #s * 5
+end
 function Frame:SetWidth(w) self.w = w end
 function Frame:SetHeight(h) self.h = h end
 function Frame:SetSize(w, h) self.w, self.h = w, h end
@@ -56,6 +61,8 @@ function Frame:GetHeight() return self.h end
 function Frame:SetScale(s) self.scale = s end
 function Frame:GetEffectiveScale() return self.scale end
 function Frame:GetBottom() return self.bottom or 500 end
+function Frame:GetTop() return self.top or ((self.bottom or 500) + 60) end
+function Frame:GetLeft() return self.left or 100 end
 function Frame:GetFrameStrata() return "MEDIUM" end
 function Frame:ClearAllPoints() self.points = {} end
 function Frame:SetPoint(...) self.points[#self.points + 1] = { ... } end
@@ -223,6 +230,21 @@ RXP = {
 }
 RXP.RXPFrame.shown = true
 RXP.RXPFrame.activeSteps = {}
+-- the current steps: above the window ("TOP") or hanging below it ("BOTTOM")
+RXP.RXPFrame.CurrentStepFrame = newObject("Frame")
+RXP.RXPFrame.CurrentStepFrame.shown = true
+function M.StepsAt(anchor, guideBottom, guideTop, height)
+    local g, s = RXP.RXPFrame, RXP.RXPFrame.CurrentStepFrame
+    g.bottom, g.top, g.left = guideBottom, guideTop, 100
+    s.left = 103
+    if anchor == "TOP" then
+        s.bottom, s.top = guideTop - 20, guideTop - 20 + height
+    else
+        s.top, s.bottom = guideBottom, guideBottom - height
+    end
+    s.anchor = anchor
+end
+M.StepsAt("TOP", 500, 560, 120)
 function RXP.IsOnQuest(id) return C_QuestLog.IsOnQuest(id) end
 function RXP.IsQuestTurnedIn(id) return M.completed[id] == true end
 function RXP.UpdateMap() M.updateMaps = M.updateMaps + 1 end
