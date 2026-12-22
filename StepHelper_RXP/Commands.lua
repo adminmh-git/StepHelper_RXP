@@ -5,6 +5,13 @@ local function onOff(v)
     return v and "|cff40ff40on|r" or "|cffff4040off|r"
 end
 
+local SHARE_MODES = { group = "only in a group", always = "always", off = "off" }
+local SHARE_NEXT = { group = "always", always = "off", off = "group" }
+
+local function shareMode()
+    return "|cff40ff40" .. (SHARE_MODES[ns.db.shareInfo] or tostring(ns.db.shareInfo)) .. "|r"
+end
+
 local function help()
     ns.Print("commands:")
     print("  /rxph on | off - show or hide the helper lines (now " .. onOff(ns.db.enabled) .. ")")
@@ -12,6 +19,8 @@ local function help()
         onOff(ns.db.autoSkip) .. ")")
     print("  /rxph alt - also show Questie's NPC position when it differs from the guide (now " ..
         onOff(ns.db.showAlt) .. ")")
+    print("  /rxph share [group | always | off] - whether quests to accept can be shared with the group (now " ..
+        shareMode() .. ")")
     print("  /rxph where <npc name> - find an NPC in Questie and route there")
     print("  /rxph resume - Shortest Path Forever follows the RestedXP guide again")
     print("  /rxph unlock | lock | reset - move the panel freely / attach it to the RestedXP window again")
@@ -55,6 +64,10 @@ local function status()
         ", Shortest Path Forever: " .. (ns.Nav.HasSPF() and "loaded" or "not loaded (map pins instead)"))
     print("  RestedXP pre-quest warning fix: " .. ns.Shim.status ..
         (ns.Shim.IsActive() and (" - " .. ns.Shim.colonCalls .. " RestedXP calls repaired so far") or ""))
+    print("  share line: " .. shareMode() .. ", quests seen in the game: " .. ns.Data.LearnedShareCount() ..
+        ", DungeonJournal's list: " ..
+        (type(_G.ForeverDungeonJournal_NS) == "table" and type(_G.ForeverDungeonJournal_NS.QUEST_SHAREABILITY_AUDIT)
+            == "table" and "loaded" or "not loaded"))
     print("  name index: " .. (ns.Data.Lib() and "LibQuestieDB" or "not available"))
     if ns.lastError then print("  last error: " .. ns.lastError) end
 end
@@ -73,6 +86,17 @@ SlashCmdList.STEPHELPERRXP = function(msg)
     elseif cmd == "alt" then
         ns.db.showAlt = not ns.db.showAlt
         ns.Print("Questie position line " .. onOff(ns.db.showAlt))
+    elseif cmd == "share" then
+        local mode = rest:lower()
+        if SHARE_MODES[mode] then
+            ns.db.shareInfo = mode
+        elseif mode == "" then
+            ns.db.shareInfo = SHARE_NEXT[ns.db.shareInfo] or "group"
+        else
+            ns.Print("usage: /rxph share group | always | off")
+            return
+        end
+        ns.Print("share line " .. shareMode())
     elseif cmd == "where" then
         where(rest)
     elseif cmd == "resume" then

@@ -74,6 +74,7 @@ function Steps.Signature()
     parts[#parts + 1] = ns.Nav.ShowResume() and "R" or "-"
     parts[#parts + 1] = tostring(C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
     parts[#parts + 1] = ns.db and ((ns.db.autoSkip and "a" or "") .. (ns.db.showAlt and "q" or "")) or ""
+    parts[#parts + 1] = Steps.ShowShare() and "s" or "-"
     return table.concat(parts, ",")
 end
 
@@ -244,6 +245,114 @@ local function npcRows(step, quests, rows, shown)
 end
 
 ---------------------------------------------------------------------------
+-- Can one of the group pick the quest up and share it?
+---------------------------------------------------------------------------
+function Steps.ShowShare()
+    local mode = ns.db and ns.db.shareInfo
+    if mode == "always" then return true end
+    if mode == "group" then return type(IsInGroup) == "function" and IsInGroup() and true or false end
+    return false
+end
+
+local SHARE_SOURCE = {
+    game = "seen in the game",
+    journal = "DungeonJournal's list",
+    questie = "Questie",
+}
+
+local function shareText(verdict, source)
+    local from = SHARE_SOURCE[source] or ""
+    if verdict == "yes" then return C.green .. "shareable|r " .. C.grey .. "(" .. from .. ")|r" end
+    if verdict == "party" then
+        return C.green .. "group quest:|r when one of you accepts, the others nearby are asked too " ..
+            C.grey .. "(" .. from .. ")|r"
+    end
+    if verdict == "no" and source == "questie" then
+        return C.orange .. "probably not shareable|r " .. C.grey .. "(Questie's Classic data, Forever may differ)|r"
+    end
+    if verdict == "no" then return C.red .. "not shareable|r " .. C.grey .. "(" .. from .. ")|r" end
+    return C.grey .. "unknown (no data for this quest yet)|r"
+end
+
+local function nameList(list)
+    local names = {}
+    for _, q in ipairs(list) do names[#names + 1] = q.name end
+    return table.concat(names, ", ")
+end
+
+-- Pre-quests that are neither done nor in your quest log. One in the log is not "missing": the guide usually has
+-- you turn it in and take the follow-up at the same NPC.
+local function missingPre(id)
+    local out = {}
+    for _, p in ipairs(ns.Data.MissingPre(id)) do
+        if not ns.Data.IsOnQuest(p) then out[#out + 1] = p end
+    end
+    return out
+end
+
+local function shareRows(step, quests, rows)
+    if not Steps.ShowShare() then return end
+    local all, yes, no, unknown = {}, {}, {}, {}
+    local allParty, allSure = true, true
+    for _, el in ipairs(quests) do
+        local id = el.questId
+        if el.tag == "accept" and not isDone(el) and not ns.Data.IsOnQuest(id) and not ns.Data.IsComplete(id)
+            and #missingPre(id) == 0 then
+            local verdict, source = ns.Data.Share(id)
+            local q = { id = id, name = questName(id, el), verdict = verdict, source = source }
+            all[#all + 1] = q
+            if verdict == "yes" or verdict == "party" then
+                yes[#yes + 1] = q
+                if verdict ~= "party" then allParty = false end
+            elseif verdict == "no" then
+                no[#no + 1] = q
+                if source == "questie" then allSure = false end
+            else
+                unknown[#unknown + 1] = q
+            end
+        end
+    end
+    if #all == 0 then return end
+
+    local tooltip = { #all == 1 and "Sharing this quest" or "Sharing these quests" }
+    for _, q in ipairs(all) do
+        tooltip[#tooltip + 1] = q.name .. ": " .. shareText(q.verdict, q.source)
+    end
+    tooltip[#tooltip + 1] = " "
+    tooltip[#tooltip + 1] = "A shared quest only reaches the others if they meet its requirements too (level, pre-quests)."
+    tooltip[#tooltip + 1] = "What the game says about a quest in your log is remembered for all your characters."
+    tooltip[#tooltip + 1] = "/rxph share: show this line always, only in a group, or never"
+
+    local function row(text)
+        addRow(rows, { kind = "share", indent = true, text = text, tooltip = tooltip })
+    end
+    local n = #all
+    if #yes == n then
+        if allParty then
+            row(C.green .. "Group quest|r - when one of you accepts, the others nearby are asked too")
+        elseif n == 1 then
+            row(C.green .. "Shareable|r - one of you picks it up and shares it")
+        else
+            row(C.green .. "All " .. n .. " shareable|r - one of you picks them up and shares them")
+        end
+    elseif #no == n then
+        local text = (allSure and C.red or C.orange) .. "Not shareable|r - everyone picks " ..
+            (n == 1 and "it" or "them") .. " up"
+        if not allSure then text = text .. C.grey .. " (Questie)|r" end
+        row(text)
+    elseif #unknown == n then
+        row(C.grey .. "Shareable: unknown - try sharing " .. (n == 1 and "it" or "them") .. "|r")
+    else
+        if #yes > 0 then row(C.green .. "Shareable:|r " .. nameList(yes)) end
+        if #no > 0 then
+            row((allSure and C.red or C.orange) .. "Everyone picks up:|r " .. nameList(no) ..
+                (allSure and "" or (C.grey .. " (Questie)|r")))
+        end
+        if #unknown > 0 then row(C.grey .. "Shareable unknown:|r " .. nameList(unknown)) end
+    end
+end
+
+---------------------------------------------------------------------------
 -- Quests you can't do yet
 ---------------------------------------------------------------------------
 local autoSkipped = setmetatable({}, { __mode = "k" })
@@ -261,16 +370,6 @@ local function autoSkip(el, why)
     end
     autoSkipped[el] = true
     Steps.Skip({ el }, why)
-end
-
--- Pre-quests that are neither done nor in your quest log. One in the log is not "missing": the guide usually has
--- you turn it in and take the follow-up at the same NPC.
-local function missingPre(id)
-    local out = {}
-    for _, p in ipairs(ns.Data.MissingPre(id)) do
-        if not ns.Data.IsOnQuest(p) then out[#out + 1] = p end
-    end
-    return out
 end
 
 function Steps.Skip(elements, why)
@@ -398,10 +497,12 @@ local function blockedRows(step, quests, rows, accepting)
                     end
                 else
                     local giver = ns.Data.QuestGiver(id, "start")
+                    local verdict = Steps.ShowShare() and ns.Data.Share(id)
+                    local shared = verdict == "yes" and (C.green .. "  - or have it shared|r") or ""
                     addRow(rows, {
                         kind = "start",
                         indent = true,
-                        text = C.grey .. "Pick up at|r " .. giverText(giver),
+                        text = C.grey .. "Pick up at|r " .. giverText(giver) .. shared,
                         loc = giver and giver.loc,
                         title = giver and giver.name,
                     })
@@ -444,6 +545,11 @@ function Steps.BuildRows()
         local ok, err = pcall(npcRows, step, quests, rows, shown)
         if not ok then
             ns.lastError = "npc line: " .. tostring(err)
+            ns.Debug(ns.lastError)
+        end
+        ok, err = pcall(shareRows, step, quests, rows)
+        if not ok then
+            ns.lastError = "share line: " .. tostring(err)
             ns.Debug(ns.lastError)
         end
         ok, err = pcall(blockedRows, step, quests, rows, accepting)

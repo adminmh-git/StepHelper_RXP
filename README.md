@@ -7,6 +7,8 @@ under the RestedXP window that answer two questions the guide leaves open:
   Shortest Path Forever routes you there.
 - **Why can't I accept this quest?** When a quest needs a pre-quest you don't have, it says which one, where the
   chain starts, and offers a **Skip** button.
+- **Do we all have to go there?** In a group, whether the quest to accept can be shared, so that one of you picks it
+  up and shares it with the others.
 
 It also repairs RestedXP's own "Missing pre-requisites" warning, which current Questie versions silently switched off.
 
@@ -18,6 +20,7 @@ optional: without it a click sets Blizzard's map pin instead.
 ```
 ⌖ Gann Stonespire  The Barrens 45.9, 77.0  walks around
 ⌖ Mirelle Dawn  Ashenvale 12.0, 80.0
+    Shareable - one of you picks it up and shares it
 Missing pre-quest: Tilly's Second Letter                      [Skip]
     Start: Tilly's First Letter at Tilly Brook Orgrimmar 52.0, 41.0
 Not in your quest log: Grove Remembrance                      [Skip]
@@ -39,6 +42,12 @@ Arrow lost - click to follow the RestedXP route again
   up), with where to pick it up.
 - **Questie: …:** the guide wants you to accept a quest Questie says you can't take right now for another reason
   (reputation, class, an exclusive quest already done, …).
+- **Shareable / Not shareable:** under the NPC line of a step that has you accept quests, whether one of the group
+  can pick them up and share them (`/rxph share`: only in a group, the default; always; off). A step with
+  shareable and unshareable quests lists them by kind; hover the line for each quest and where the answer comes
+  from. `Group quest` means that when one of you accepts, the others nearby are asked to accept too (escort-style
+  quests). "Not in your quest log" lines add `- or have it shared` when the quest can be shared. See
+  [Where the share answer comes from](#where-the-share-answer-comes-from).
 - **Arrow lost:** Shortest Path Forever stops following the guide after you click the map, use Nearby or focus a quest.
   Click the line to hand it back to the guide (the same as its "Resume RestedXP guide").
 
@@ -51,6 +60,19 @@ follow-up at the same NPC.
 data for new Forever quests can be wrong. It only acts on pre-quests that are neither done nor in your quest log, and
 only after the quest has stayed blocked for 3 seconds (a fresh turn-in takes a moment to count as done). Each skip is
 reported in chat.
+
+### Where the share answer comes from
+
+1. **The game.** For every quest in your quest log, the addon asks the client whether it can be shared
+   (`C_QuestLog.IsPushableQuest`) and remembers the answer for all characters of the account. "Shareable" is stored at
+   once; "not shareable" only while you are in a group and after the quest has been in your log for 3 seconds.
+2. **DungeonJournal's list**, when ForeverDungeonJournal is loaded: about 470 hand-checked dungeon quests.
+3. **Questie's quest flags.** These come from Classic. Checked against DungeonJournal's list, every quest Questie
+   calls shareable was shareable; about one in ten it calls not shareable is shareable on Forever, so those lines
+   say `(Questie)`. Questie has no flags for Forever's own quests: they show `Shareable: unknown` until one of your
+   characters has had them in the quest log.
+
+Sharing only reaches the others if they meet the quest's requirements too (level, pre-quests).
 
 ## The RestedXP fix
 
@@ -69,10 +91,11 @@ after a test call has shown that Questie really uses plain functions. `/rxph sta
 | `/rxph on` / `off` | Show or hide the helper lines. |
 | `/rxph autoskip` | Turn auto-skip for missing pre-quests on or off. |
 | `/rxph alt` | Turn the "Questie has … at" line on or off. |
+| `/rxph share [group\|always\|off]` | When to show whether quests can be shared; without a word it cycles through the three. |
 | `/rxph where <name>` | Find an NPC in Questie by its exact name and route there. |
 | `/rxph resume` | Shortest Path Forever follows the RestedXP guide again. |
 | `/rxph unlock` / `lock` / `reset` | Move the panel freely, or attach it to the RestedXP window again. |
-| `/rxph status` | What is loaded, and whether the RestedXP fix is active. |
+| `/rxph status` | What is loaded, whether the RestedXP fix is active, and how many quests' share answers are known. |
 
 ## Install
 

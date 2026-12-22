@@ -373,6 +373,147 @@ c.tick()
 check("notinlog" not in kinds(c.rows()), "optional turn-in (.turnin -id) ignored")
 
 # ---------------------------------------------------------------------------
+print("== sharing")
+
+
+STEP_INDEX = [100]
+
+
+def accept_step(c, *ids):
+    # a new step index each time, as RestedXP has when the step changes
+    STEP_INDEX[0] += 1
+    els = '{ tag = "target", targets = { "Aldric Stone" } }, ' + ", ".join(
+        '{ tag = "accept", questId = %d }' % i for i in ids)
+    c.run("MOCK.SetSteps({ MOCK.Step(%d, { %s }) })" % (STEP_INDEX[0], els))
+    c.tick()
+    return c.rows()
+
+
+def share_texts(rows):
+    return [r["text"] for r in rows if r["kind"] == "share"]
+
+
+c = Client()
+rows = accept_step(c, 600)
+check(kinds(rows) == ["loc"], f"solo: no share line by default ({kinds(rows)})")
+c.M.inGroup = True
+c.tick()
+rows = c.rows()
+check(kinds(rows) == ["loc", "share"], f"in a group: share line under the NPC ({kinds(rows)})")
+check(share_texts(rows) == ["Shareable - one of you picks it up and shares it"], f"flag 8: shareable ({share_texts(rows)})")
+tip = c.lua.eval("function(ns) local r = ns.UI.rows[2] return r.tooltip[2] end")(c.ns)
+check("Shared Hunt: shareable (Questie)" in plain(tip), f"tooltip names quest and source ({plain(tip)})")
+
+rows = accept_step(c, 600, 603)
+check(share_texts(rows) == ["All 2 shareable - one of you picks them up and shares them"], f"two shareable ({share_texts(rows)})")
+
+rows = accept_step(c, 601)
+check(share_texts(rows) == ["Not shareable - everyone picks it up (Questie)"],
+      f"Classic quest without flags: Questie's guess, marked ({share_texts(rows)})")
+rows = accept_step(c, 604)
+check(share_texts(rows) == ["Not shareable - everyone picks it up (Questie)"], f"flags without 8: not shareable ({share_texts(rows)})")
+
+rows = accept_step(c, 602)
+check(share_texts(rows) == ["Group quest - when one of you accepts, the others nearby are asked too"],
+      f"flag 2: party accept ({share_texts(rows)})")
+
+rows = accept_step(c, 90001)
+check(share_texts(rows) == ["Shareable: unknown - try sharing it"], f"Forever quest without data: unknown ({share_texts(rows)})")
+
+rows = accept_step(c, 600, 601, 90001)
+check(share_texts(rows) == ["Shareable: Shared Hunt", "Everyone picks up: Lonely Errand (Questie)",
+                            "Shareable unknown: Riverbank Trouble"], f"mixed step: one line per kind ({share_texts(rows)})")
+
+print("== sharing: DungeonJournal's list and what the game said")
+c.run("ForeverDungeonJournal_NS = { QUEST_SHAREABILITY_AUDIT = { [601] = true, [90001] = false } }")
+rows = accept_step(c, 601)
+check(share_texts(rows) == ["Shareable - one of you picks it up and shares it"], f"journal beats Questie ({share_texts(rows)})")
+rows = accept_step(c, 90001)
+check(share_texts(rows) == ["Not shareable - everyone picks it up"], f"journal 'no' is sure: no (Questie) mark ({share_texts(rows)})")
+
+c.M.inGroup = False
+c.run("MOCK.log = { 604 }")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+check(c.run("return StepHelper_RXPDB.share[604]") is None, "solo: 'not shareable' never stored")
+c.M.inGroup = True
+c.run("MOCK.log = { 90001, 604 }; MOCK.pushable[90001] = true")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(1)
+check(c.run("return StepHelper_RXPDB.share[90001]") is True, "shareable quest in the log remembered at once")
+check(c.run("return StepHelper_RXPDB.share[604]") is None, "a 'not shareable' is not stored at once")
+rows = accept_step(c, 90001)
+check(share_texts(rows) == ["Shareable - one of you picks it up and shares it"], f"the game beats the journal ({share_texts(rows)})")
+c.tick(1.5)
+c.tick(1.5)
+c.tick(1)
+check(c.run("return StepHelper_RXPDB.share[604]") is False, "'not shareable' stored after 3 s, without a new event")
+c.run("MOCK.pushable[90001] = false")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+check(c.run("return StepHelper_RXPDB.share[90001]") is True, "a remembered 'shareable' never turns into 'no'")
+c.run("MOCK.log = { 601 }")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(1)
+c.run("MOCK.log = {}")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+check(c.run("return StepHelper_RXPDB.share[601]") is None, "a quest that left the log within 3 s is not stored as 'no'")
+c.run("MOCK.log = { 601 }; MOCK.pushable = setmetatable({}, { __index = function() return nil end })")
+c.run("C_QuestLog.IsPushableQuest = function() return nil end")
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+c.M.Fire("QUEST_LOG_UPDATE")
+c.tick(5)
+check(c.run("return StepHelper_RXPDB.share[601]") is None, "an answer that is not true/false is ignored")
+
+print("== sharing: blocked quests, done quests, the pick-up line")
+c = Client("MOCK.inGroup = true")
+rows = accept_step(c, 605)
+check(kinds(rows) == ["loc", "prereq", "start"], f"missing pre-quest: no share line ({kinds(rows)})")
+c.run("MOCK.completed[600] = true")
+rows = accept_step(c, 605)
+check("share" in kinds(rows), "pre-quest done: share line back")
+c.run("MOCK.onQuest[605] = true")
+rows = accept_step(c, 605)
+check("share" not in kinds(rows), "quest already in the log: no share line")
+c.run("""
+MOCK.onQuest[605] = nil
+MOCK.SetSteps({ MOCK.Step(31, { { tag = "goto", zone = 1413, x = 60.0, y = 30.0 }, { tag = "turnin", questId = 605 } }) })
+""")
+c.tick()
+rows = c.rows()
+pick = [r["text"] for r in rows if r["kind"] == "start"]
+check(pick and pick[0].endswith("- or have it shared"), f"not in your log + shareable: 'or have it shared' ({pick})")
+
+print("== sharing: /rxph share")
+c = Client()
+accept_step(c, 600)
+c.prints()
+c.slash("share")
+check(c.run("return StepHelper_RXPDB.shareInfo") == "always", "group -> always")
+c.tick()
+check("share" in kinds(c.rows()), "always: shown solo too")
+c.slash("share")
+c.tick()
+check(c.run("return StepHelper_RXPDB.shareInfo") == "off" and "share" not in kinds(c.rows()), "always -> off: hidden")
+c.M.inGroup = True
+c.tick()
+check("share" not in kinds(c.rows()), "off: hidden in a group too")
+c.slash("share group")
+c.tick()
+check("share" in kinds(c.rows()), "/rxph share group: back in the group")
+c.prints()
+c.slash("share sometimes")
+check(any("usage: /rxph share" in p for p in c.prints()), "unknown mode explained")
+c.slash("status")
+check(any("share line: only in a group" in plain(p) for p in c.prints()), "status shows the share setting")
+
+# ---------------------------------------------------------------------------
 print("== arrow lost")
 c = Client()
 c.run("""

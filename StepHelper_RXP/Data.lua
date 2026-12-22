@@ -336,3 +336,106 @@ function Data.Chain(qid)
     end
     return chain
 end
+
+---------------------------------------------------------------------------
+-- Sharing: can one player pick a quest up and share it with the group?
+-- Sources, most trusted first:
+--   "game"     what the client said (C_QuestLog.IsPushableQuest) while the quest was in one of your characters'
+--              quest logs; remembered account-wide in StepHelper_RXPDB.share
+--   "journal"  ForeverDungeonJournal's hand-checked list (dungeon quests), when that addon is loaded
+--   "questie"  Questie's quest flags. Those come from Classic: "shareable" matched every one of the ~240 quests the
+--              journal checked; "not shareable" was right for about nine in ten (Forever made some shareable).
+--              Forever's own quests have no flags in Questie.
+---------------------------------------------------------------------------
+local FLAG_PARTY_ACCEPT = 2 -- the others in the group are asked to accept too when one player accepts
+local FLAG_SHARABLE = 8
+local CUSTOM_QUEST_IDS = 60000 -- Forever's own quests start here; below, a quest without flags has the value 0
+
+local function hasFlag(flags, flag)
+    return (flags % (2 * flag)) >= flag
+end
+
+local function secret(v)
+    return type(_G.issecretvalue) == "function" and _G.issecretvalue(v) or false
+end
+
+-- verdict: "yes" | "party" | "no" | nil (unknown); source: "game" | "journal" | "questie"
+function Data.Share(qid)
+    if type(qid) ~= "number" then return end
+    local learned = ns.db and type(ns.db.share) == "table" and ns.db.share[qid]
+    if learned ~= nil then return learned and "yes" or "no", "game" end
+    local fdj = _G.ForeverDungeonJournal_NS
+    local audit = type(fdj) == "table" and type(fdj.QUEST_SHAREABILITY_AUDIT) == "table" and fdj.QUEST_SHAREABILITY_AUDIT
+    if audit and type(audit[qid]) == "boolean" then return audit[qid] and "yes" or "no", "journal" end
+    local flags = Data.Quest(qid, "questFlags")
+    if type(flags) ~= "number" then
+        if flags ~= nil or qid >= CUSTOM_QUEST_IDS or not Data.QuestName(qid) then return end
+        flags = 0
+    end
+    if hasFlag(flags, FLAG_SHARABLE) then return "yes", "questie" end
+    if hasFlag(flags, FLAG_PARTY_ACCEPT) then return "party", "questie" end
+    return "no", "questie"
+end
+
+local function pushable(id)
+    local QL = C_QuestLog
+    if not (QL and type(QL.IsPushableQuest) == "function") then return end
+    local ok, r = pcall(QL.IsPushableQuest, id)
+    if ok and not secret(r) and type(r) == "boolean" then return r end
+end
+
+local function logQuestIds()
+    local ids = {}
+    local QL = C_QuestLog
+    if QL and type(QL.GetNumQuestLogEntries) == "function" and type(QL.GetInfo) == "function" then
+        for i = 1, QL.GetNumQuestLogEntries() or 0 do
+            local info = QL.GetInfo(i)
+            if type(info) == "table" and not info.isHeader and type(info.questID) == "number"
+                and not secret(info.questID) and info.questID > 0 then
+                ids[#ids + 1] = info.questID
+            end
+        end
+    elseif type(_G.GetNumQuestLogEntries) == "function" and type(_G.GetQuestLogTitle) == "function" then
+        for i = 1, _G.GetNumQuestLogEntries() or 0 do
+            local _, _, _, isHeader, _, _, _, id = _G.GetQuestLogTitle(i)
+            if not isHeader and type(id) == "number" and id > 0 then ids[#ids + 1] = id end
+        end
+    end
+    return ids
+end
+
+-- A "yes" is stored at once and never turned into a "no". A "no" is only stored while you are in a group (in case
+-- the client answers "no" to everything when there is nobody to share with), and only once the quest has been seen
+-- as not shareable for a few seconds (right after accepting, the client may not have the quest's data yet).
+local SHARE_NO_AFTER = 3
+local noSince = {}
+
+-- Reads the shareability of every quest in your log. Returns whether something new was learned, and whether a
+-- "no" is still waiting to be confirmed (then call again in a moment).
+function Data.LearnShare()
+    if not ns.db then return false, false end
+    ns.db.share = type(ns.db.share) == "table" and ns.db.share or {}
+    local known, changed, waiting, now = ns.db.share, false, false, GetTime()
+    local inGroup = type(IsInGroup) == "function" and IsInGroup() and true or false
+    for _, id in ipairs(logQuestIds()) do
+        local r = pushable(id)
+        if r == true then
+            noSince[id] = nil
+            if known[id] ~= true then known[id], changed = true, true end
+        elseif r == false and known[id] == nil and inGroup then
+            noSince[id] = noSince[id] or now
+            if now - noSince[id] >= SHARE_NO_AFTER then
+                known[id], changed, noSince[id] = false, true, nil
+            else
+                waiting = true
+            end
+        end
+    end
+    return changed, waiting
+end
+
+function Data.LearnedShareCount()
+    local n = 0
+    for _ in pairs(ns.db and type(ns.db.share) == "table" and ns.db.share or {}) do n = n + 1 end
+    return n
+end

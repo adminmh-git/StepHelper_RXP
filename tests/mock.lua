@@ -7,6 +7,7 @@ local M = MOCK
 function GetTime() return M.time end
 function InCombatLockdown() return M.combat end
 function IsInInstance() return false end
+function IsInGroup() return M.inGroup == true end
 function print(...)
     local t = {}
     for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end
@@ -116,9 +117,18 @@ C_Map = {
 }
 UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end }
 C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
+-- M.log: quest ids in the quest log (shown to the share scan); M.pushable[id]: what IsPushableQuest answers
+M.log, M.pushable = {}, {}
 C_QuestLog = {
     IsOnQuest = function(id) return M.onQuest[id] == true end,
     IsQuestFlaggedCompleted = function(id) return M.completed[id] == true end,
+    GetNumQuestLogEntries = function() return #M.log + 1 end,
+    GetInfo = function(i)
+        if i == 1 then return { title = "The Barrens", isHeader = true } end
+        local id = M.log[i - 1]
+        return id and { title = "Quest " .. id, questID = id, isHeader = false }
+    end,
+    IsPushableQuest = function(id) return M.pushable[id] == true end,
 }
 
 ---------------------------------------------------------------------------
@@ -138,6 +148,15 @@ M.quests = {
     [401] = { name = "Group Part B", startedBy = { { 1003 } }, finishedBy = { { 1003 } } },
     [402] = { name = "Group Finale", startedBy = { { 1003 } }, finishedBy = { { 1003 } }, preQuestGroup = { 400, -401, 9999 } },
     [783] = { name = "Probe Quest", startedBy = { { 1001 } }, finishedBy = { { 1001 } } },
+    -- sharing: questFlags 8 = shareable, 2 = party accept, none below 60000 = 0; Forever's own quests have none
+    [600] = { name = "Shared Hunt", startedBy = { { 1001 } }, finishedBy = { { 1001 } }, questFlags = 8 },
+    [601] = { name = "Lonely Errand", startedBy = { { 1001 } }, finishedBy = { { 1001 } } },
+    [602] = { name = "Escort the Mule", startedBy = { { 1001 } }, finishedBy = { { 1001 } }, questFlags = 2 },
+    [603] = { name = "Shared Hunt Two", startedBy = { { 1001 } }, finishedBy = { { 1001 } }, questFlags = 10 },
+    [604] = { name = "Raid Errand", startedBy = { { 1001 } }, finishedBy = { { 1001 } }, questFlags = 64 },
+    [605] = { name = "Shared Follow-up", startedBy = { { 1001 } }, finishedBy = { { 1002 } }, questFlags = 8,
+        preQuestSingle = { 600 } },
+    [90001] = { name = "Riverbank Trouble", startedBy = { { 1001 } }, finishedBy = { { 1001 } } },
 }
 M.npcs = {
     [1001] = { name = "Aldric Stone", spawns = { [17] = { { 45.0, 58.0 } } } },

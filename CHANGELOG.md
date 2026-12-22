@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-22)
+
+- In a group, a line under the NPC of a step that has you accept quests says whether they can be shared: one of
+  you picks them up and shares them, or everyone has to go there. Steps with shareable and unshareable quests list
+  them by kind; the tooltip shows each quest and where the answer comes from. Escort-style quests show "Group
+  quest" (the others nearby are asked to accept too).
+- The answer comes from the game for quests your characters have had in their quest log (remembered account-wide),
+  then from ForeverDungeonJournal's checked list, then from Questie's Classic quest flags (marked "(Questie)" when
+  it says not shareable, since Forever made some of those shareable). Forever's own quests are "unknown" until seen
+  in the game.
+- "Not in your quest log" lines add "or have it shared" when the quest can be shared.
+- `/rxph share` switches the line between only in a group (default), always and off; `/rxph status` shows how many
+  quests' answers are known.
+
 ## 1.0.1 (2026-12-19)
 
 - The lines no longer cover RestedXP's steps when the window sits near the top of the screen: RestedXP then hangs its

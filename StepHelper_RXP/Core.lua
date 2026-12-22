@@ -6,6 +6,7 @@ local DEFAULTS = {
     enabled = true,   -- show the helper panel
     autoSkip = false, -- skip steps whose quest needs a pre-quest you don't have
     showAlt = true,   -- show Questie's NPC position when it differs from the guide's
+    shareInfo = "group", -- whether quests to accept can be shared: "group" (only in a group), "always", "off"
     detached = false, -- panel moved away from the RestedXP window
     debug = false,
 }
@@ -52,10 +53,23 @@ function ns.InitDB()
     ns.db = StepHelper_RXPDB
 end
 
+-- Shareability is read from the quest log at most once a second, after quest log changes
+local SHARE_SCAN_EVERY = 1
+local lastShareScan = -math.huge
+ns.shareScanDue = true
+local function scanShare()
+    if not ns.shareScanDue or GetTime() - lastShareScan < SHARE_SCAN_EVERY then return end
+    lastShareScan = GetTime()
+    local changed, waiting = ns.Data.LearnShare()
+    ns.shareScanDue = waiting
+    if changed then ns.MarkDirty() end
+end
+
 local lastSig
 function ns.Tick()
     if not ns.db then return end
     ns.SafeCall("questie fix", ns.Shim.Ensure)
+    ns.SafeCall("share scan", scanShare)
     if not ns.db.enabled then
         ns.UI.Hide()
         return
@@ -104,6 +118,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif QUEST_EVENTS[event] then
         if event == "QUEST_TURNED_IN" and type(arg1) == "number" then
             ns.Data.recentTurnIn[arg1] = true
+        end
+        if event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
+            ns.shareScanDue = true
         end
         ns.MarkDirty()
     end
